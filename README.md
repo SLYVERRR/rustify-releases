@@ -59,11 +59,21 @@ New-NetFirewallRule -DisplayName "Rustify LAN Sync UDP 8766" -Direction Inbound 
 3. Open Library, then Downloads on Android. It discovers your PC over UDP port `8766` and transfers offline tracks both ways over HTTP port `8765`.
 4. Toggle Auto-sync on or off inside Downloads.
 
-### Discord Phoenix plugin (Linux)
+### Discord Phoenix plugin (Linux and Windows)
+
+Linux:
 
 1. Extract `discord-phoenix-spotify-controls.zip`.
 2. Run `bash install-discord-plugin.sh`.
 3. Restart Discord Phoenix (or reload plugins). Requires `python3-gobject` (`gi.repository.Gio`) for MPRIS access.
+
+Windows (uses built-in WinRT SMTC, requires Python 3, zero pip packages):
+
+```powershell
+irm https://raw.githubusercontent.com/SLYVERRR/rustify-releases/main/discord-phoenix/install-discord-plugin.ps1 | iex
+```
+
+Restart Discord Phoenix (or reload plugins) to activate the Spotify Controls bar and synced lyrics.
 
 ## Android features
 
