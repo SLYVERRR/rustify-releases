@@ -12,7 +12,7 @@ Get the latest files from the [latest release](https://github.com/SLYVERRR/rusti
 | --- | --- | --- |
 | Android (arm64) | `Rustify-android-v*.apk` | R8 minified (~24 MB), in-app auto-updater, 2-way Wi-Fi sync |
 | Linux (x86_64) | `Rustify-linux-x86_64.tar.gz` | Native binary with 1080x1920 Canvas, inline queue button, 8x downloads |
-| Windows (x86_64) | `Rustify-windows-x86_64.zip` | Portable `Rustify.exe` with the same desktop changes |
+| Windows (x86_64) | `Rustify-windows-x86_64.zip` | Portable `Rustify.exe` with the same desktop changes and Wi-Fi sync |
 | Discord Phoenix | `discord-phoenix-spotify-controls.zip` | Spotify Controls bar and anti-jitter synced lyrics bridge |
 | Checksums | `SHA256SUMS.txt` | SHA-256 hashes for verifying downloaded files |
 
@@ -35,14 +35,26 @@ curl -fsSL https://github.com/SLYVERRR/rustify-releases/releases/latest/download
 
 Allow ports `8765/tcp` and `8766/udp` in your local firewall if you use Wi-Fi sync between PC and phone.
 
-### Windows
+### Windows (one command or manual)
 
-1. Extract `Rustify-windows-x86_64.zip`.
-2. Run `Rustify.exe` and sign in with your own Spotify account.
+Run in PowerShell to install `Rustify.exe`, add a Start Menu shortcut, and set up background 2-way Wi-Fi downloads sync (requires Python 3 for sync):
 
-### 2-way Wi-Fi downloads sync (Linux and Android)
+```powershell
+irm https://raw.githubusercontent.com/SLYVERRR/rustify-releases/main/install-windows.ps1 | iex
+```
 
-1. Run `install-linux.sh` on Linux so `rustify-lan-sync.service` is active.
+Or run the portable app without sync: extract `Rustify-windows-x86_64.zip` and launch `Rustify.exe`.
+
+If PowerShell was not elevated, run these two commands as Administrator to allow phone sync on Private networks:
+
+```powershell
+New-NetFirewallRule -DisplayName "Rustify LAN Sync TCP 8765" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Private
+New-NetFirewallRule -DisplayName "Rustify LAN Sync UDP 8766" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8766 -Profile Private
+```
+
+### 2-way Wi-Fi downloads sync (Linux, Windows, and Android)
+
+1. Run `install-linux.sh` on Linux or `install-windows.ps1` on Windows so `rustify-lan-sync.py` is running in the background. It reads `%LOCALAPPDATA%\rustify` on Windows and `~/.local/share/rustify` on Linux.
 2. Connect your phone and PC to the same Wi-Fi network.
 3. Open Library, then Downloads on Android. It discovers your PC over UDP port `8766` and transfers offline tracks both ways over HTTP port `8765`.
 4. Toggle Auto-sync on or off inside Downloads.
@@ -91,7 +103,7 @@ Allow ports `8765/tcp` and `8766/udp` in your local firewall if you use Wi-Fi sy
 
 - 8x parallel pipelined offline downloads using dedicated HTTP/1.1 CDN sockets, cache-first lookup, cached PlayPlay memory, byte-range resume on stalls, and cancel-aware HTTP 429 retry.
 - Offline Mode and automatic download of Liked Songs.
-- 2-way Wi-Fi LAN downloads sync with Linux PC.
+- 2-way Wi-Fi LAN downloads sync with Linux and Windows PCs.
 - Local music folder scanning and playback.
 - Saved Queues (save and reload named queues), queue sorting, and True Shuffle.
 - Artist Blocklist and Listening Stats.
@@ -103,7 +115,7 @@ Allow ports `8765/tcp` and `8766/udp` in your local firewall if you use Wi-Fi sy
 
 ## PC changes compared to upstream Davidonchik/rustify
 
-Applies to both Linux and Windows builds unless marked Linux-only:
+Applies to both Linux and Windows builds:
 
 - **Full HD Canvas**: Decodes Spotify Canvas video at 1080x1920 with bilinear scaling (upstream decoded at 540x960 nearest-neighbor) and centers the fullscreen player deck at the bottom.
 - **Auto-hide sidebar**: Hides the left library sidebar in the expanded Now Playing view; hover the left edge to reveal it.
@@ -113,7 +125,7 @@ Applies to both Linux and Windows builds unless marked Linux-only:
 - **Frame pacing and layout**: Enables `Mailbox` VSync with triple buffering, prevents the `Pace` auto-tuner from halving FPS on 24fps Canvas ticks, and fixes dynamic Tempo slider spacing.
 - **Playback persistence and controls**: Saves last played track, position, and queue across restarts (Connect-aware), adds Artist Blocklist, Mono and L/R balance DSP, toggleable Silence Skip, and built-in ad/promo blocking.
 - **MPRIS and Discord**: Extrapolates remote Connect playback positions in MPRIS, exposes Spotify track and album URLs, and sends richer Discord Rich Presence data (including album links and cover text).
-- **Search and LAN sync (Linux)**: Shows Artists first in search results and live-reloads `downloads.json` when Android syncs tracks over Wi-Fi.
+- **Search and 2-way LAN sync**: Shows Artists first in search results and live-reloads `downloads.json` when Android syncs tracks over Wi-Fi (Linux and Windows).
 - **Upstream updater kept**: The PC auto-updater still points to the original `Davidonchik/rustify` releases (`0.2.4`).
 
 ## Verify downloads
