@@ -5,7 +5,9 @@ import json
 import os
 import posixpath
 import socket
+import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -17,9 +19,36 @@ DISCOVERY_MAGIC = b"RUSTIFY_SYNC_DISCOVER"
 MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 CHUNK_SIZE = 256 * 1024
 
-BASE_DIR = Path.home() / ".local" / "share" / "rustify"
+
+def resolve_base_dir() -> Path:
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA")
+        root = Path(local) if local else Path.home() / "AppData" / "Local"
+        return root / "rustify"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "rustify"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    if xdg and Path(xdg).is_absolute():
+        return Path(xdg) / "rustify"
+    return Path.home() / ".local" / "share" / "rustify"
+
+
+def replace_atomic(src: Path, dst: Path) -> None:
+    last_err: PermissionError | None = None
+    for _ in range(6):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError as exc:
+            last_err = exc
+            time.sleep(0.05)
+    if last_err is not None:
+        raise last_err
+
+
+BASE_DIR = resolve_base_dir()
 MANIFEST_PATH = BASE_DIR / "downloads.json"
-PINNED_DIR = (BASE_DIR / "cache" / "audio" / "pinned").resolve()
+PINNED_DIR = (BASE_DIR / "cache" / "audio" / "pinned").resolve(strict=False)
 MANIFEST_LOCK = threading.Lock()
 
 
@@ -57,7 +86,7 @@ def save_manifest_atomic(data: dict) -> None:
         f.write(encoded)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, MANIFEST_PATH)
+    replace_atomic(tmp, MANIFEST_PATH)
 
 
 def discovery_responder() -> None:
@@ -199,7 +228,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 tmp.unlink(missing_ok=True)
                 self._send_json(400, {"error": "incomplete upload"})
                 return
-            os.replace(tmp, dest)
+            replace_atomic(tmp, dest)
             self._send_json(200, {"ok": True, "skipped": False, "size": received})
         except OSError as exc:
             tmp.unlink(missing_ok=True)
