@@ -12,7 +12,7 @@ Get the latest files from the [latest release](https://github.com/SLYVERRR/rusti
 | --- | --- | --- |
 | Android (arm64) | `Rustify-android-v*.apk` | R8 minified (~24 MB), in-app auto-updater, 2-way Wi-Fi sync |
 | Linux (x86_64) | `Rustify-linux-x86_64.tar.gz` | Native binary with 1080x1920 Canvas, inline queue button, 8x downloads |
-| Windows (x86_64) | `Rustify-windows-x86_64.zip` | Portable `Rustify.exe` with the same desktop changes and Wi-Fi sync |
+| Windows (x86_64) | `Rustify-windows-x86_64.zip` | Built-in Wi-Fi sync (`Initialize sync` button), auto firewall setup, dual auto-updaters |
 | Discord Phoenix | `discord-phoenix-spotify-controls.zip` | Spotify Controls bar and anti-jitter synced lyrics bridge |
 | Checksums | `SHA256SUMS.txt` | SHA-256 hashes for verifying downloaded files |
 
@@ -35,22 +35,24 @@ curl -fsSL https://github.com/SLYVERRR/rustify-releases/releases/latest/download
 
 Allow ports `8765/tcp` and `8766/udp` in your local firewall if you use Wi-Fi sync between PC and phone.
 
-### Windows (one command or manual)
+### Windows (official install & update)
 
-Run in PowerShell to install `Rustify.exe`, add a Start Menu shortcut, and set up background 2-way Wi-Fi downloads sync (requires Python 3 for sync):
+**Option 1 (Recommended — no terminal or Python required):**
+
+1. Download and extract `Rustify-windows-x86_64.zip` from the latest release.
+2. Launch `Rustify.exe` (or click **Install setup version** inside Settings to install a Start Menu shortcut).
+3. Open **Settings → Wi-Fi Sync** and click **Initialize sync**. Rustify starts its built-in 2-way Wi-Fi sync server and prompts once via Windows UAC to open LocalSubnet firewall ports `8765/tcp` and `8766/udp` (both Private and Public Wi-Fi).
+4. Future updates install directly from inside Settings using the dual auto-updaters (**Main developer** + **Custom updates**).
+
+**Option 2 (One-command PowerShell install & update):**
+
+Installs or updates `Rustify.exe` in-place (`%LOCALAPPDATA%\Rustify\app\`) without touching login, settings, or downloads, sets up background Wi-Fi sync (`rustify-lan-sync.py`, requires Python 3), and automatically prompts UAC once to open LocalSubnet firewall ports `8765/tcp` and `8766/udp`:
 
 ```powershell
 irm https://raw.githubusercontent.com/SLYVERRR/rustify-releases/main/install-windows.ps1 | iex
 ```
 
-Or run the portable app without sync: extract `Rustify-windows-x86_64.zip` and launch `Rustify.exe`.
-
-If PowerShell was not elevated, run these two commands as Administrator to allow phone sync on Private networks:
-
-```powershell
-New-NetFirewallRule -DisplayName "Rustify LAN Sync TCP 8765" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Private
-New-NetFirewallRule -DisplayName "Rustify LAN Sync UDP 8766" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8766 -Profile Private
-```
+If you declined the UAC prompt during setup, open **Settings → Wi-Fi Sync** and click **Initialize sync** inside Rustify, or re-run the PowerShell command with `-SyncOnly`.
 
 ### 2-way Wi-Fi downloads sync (Linux, Windows, and Android)
 
@@ -136,7 +138,8 @@ Applies to both Linux and Windows builds:
 - **Playback persistence and controls**: Saves last played track, position, and queue across restarts (Connect-aware), adds Artist Blocklist, Mono and L/R balance DSP, toggleable Silence Skip, and built-in ad/promo blocking.
 - **MPRIS and Discord**: Extrapolates remote Connect playback positions in MPRIS, exposes Spotify track and album URLs, and sends richer Discord Rich Presence data (including album links and cover text).
 - **Search and 2-way LAN sync**: Shows Artists first in search results and live-reloads `downloads.json` when Android syncs tracks over Wi-Fi (Linux and Windows).
-- **Upstream updater kept**: The PC auto-updater still points to the original `Davidonchik/rustify` releases (`0.2.4`).
+- **Built-in Wi-Fi LAN sync & Initialize sync**: Pure-Rust 2-way LAN sync server (ports `8765/tcp` and `8766/udp`) with an in-app **Settings → Wi-Fi Sync → Initialize sync** button that starts sync and configures Windows Firewall automatically via one UAC prompt (no Python or PowerShell needed).
+- **Dual Windows auto-updaters**: Windows checks both upstream `Davidonchik/rustify` (`0.2.4`) and custom `SLYVERRR/rustify-releases` builds independently in Settings (Linux keeps the upstream updater).
 
 ## Verify downloads
 

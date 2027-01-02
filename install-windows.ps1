@@ -139,6 +139,16 @@ $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $Principal = New-Object Security.Principal.WindowsPrincipal($Identity)
 $IsAdmin = $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
+function Test-RustifyFirewallRules {
+    foreach ($Name in @("Rustify LAN Sync TCP 8765", "Rustify LAN Sync UDP 8766")) {
+        $Rule = Get-NetFirewallRule -DisplayName $Name -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $Rule -or "$($Rule.Enabled)" -ne "True") {
+            return $false
+        }
+    }
+    return $true
+}
+
 if ($IsAdmin) {
     foreach ($Spec in @(
         @{ Name = "Rustify LAN Sync TCP 8765"; Protocol = "TCP"; Port = 8765 },
@@ -148,10 +158,28 @@ if ($IsAdmin) {
         New-NetFirewallRule -DisplayName $Spec.Name -Direction Inbound -Action Allow `
             -Protocol $Spec.Protocol -LocalPort $Spec.Port -Profile Any -RemoteAddress LocalSubnet | Out-Null
     }
+} else {
+    Write-Host "Requesting administrator permission (UAC) to open Windows Firewall ports 8765/tcp and 8766/udp for Wi-Fi sync..."
+    $FwCmd = @(
+        "Remove-NetFirewallRule -DisplayName 'Rustify LAN Sync TCP 8765' -ErrorAction SilentlyContinue | Out-Null",
+        "New-NetFirewallRule -DisplayName 'Rustify LAN Sync TCP 8765' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Any -RemoteAddress LocalSubnet | Out-Null",
+        "Remove-NetFirewallRule -DisplayName 'Rustify LAN Sync UDP 8766' -ErrorAction SilentlyContinue | Out-Null",
+        "New-NetFirewallRule -DisplayName 'Rustify LAN Sync UDP 8766' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8766 -Profile Any -RemoteAddress LocalSubnet | Out-Null"
+    ) -join "; "
+    try {
+        Start-Process -FilePath "powershell.exe" -Verb RunAs -Wait -WindowStyle Hidden `
+            -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $FwCmd)
+    } catch {
+        Write-Host "UAC prompt was declined or canceled."
+    }
+}
+
+if (Test-RustifyFirewallRules) {
     Write-Host "Opened LocalSubnet firewall ports 8765/tcp and 8766/udp (Private + Public Wi-Fi)."
 } else {
     Write-Host ""
-    Write-Host "Run these two lines in an Administrator PowerShell to allow phone sync through Windows Firewall:"
+    Write-Host "WARNING: Windows Firewall rules could not be verified."
+    Write-Host "Run these two lines in an Administrator PowerShell (or click Initialize sync inside Rustify Settings):"
     Write-Host 'New-NetFirewallRule -DisplayName "Rustify LAN Sync TCP 8765" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Any -RemoteAddress LocalSubnet'
     Write-Host 'New-NetFirewallRule -DisplayName "Rustify LAN Sync UDP 8766" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8766 -Profile Any -RemoteAddress LocalSubnet'
 }
