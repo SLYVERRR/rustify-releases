@@ -42,16 +42,29 @@ Invoke-WebRequest -Uri "$RepoRaw/rustify-lan-sync.py" -OutFile $SyncScript -UseB
 
 $Py = $null
 foreach ($Candidate in @("pythonw", "pyw", "python", "py")) {
-    $Cmd = Get-Command $Candidate -ErrorAction SilentlyContinue
-    if ($Cmd) {
-        $Py = $Cmd.Source
-        break
+    $Cmds = Get-Command $Candidate -All -ErrorAction SilentlyContinue
+    foreach ($Cmd in $Cmds) {
+        if (-not $Cmd.Source -or $Cmd.Source -like "*\WindowsApps\*") {
+            continue
+        }
+        $Base = [System.IO.Path]::GetFileNameWithoutExtension($Cmd.Source)
+        $VerArgs = if ($Base -in @("py", "pyw")) { @("-3", "--version") } else { @("--version") }
+        try {
+            $VerOut = & $Cmd.Source @VerArgs 2>&1
+            if ($LASTEXITCODE -eq 0 -and "$VerOut" -match "Python 3") {
+                $Py = $Cmd.Source
+                break
+            }
+        } catch {
+            continue
+        }
     }
+    if ($Py) { break }
 }
 
 if (-not $Py) {
     Write-Host ""
-    Write-Host "Python 3 was not found, so Wi-Fi downloads sync auto-start was skipped."
+    Write-Host "Real Python 3 was not found (Microsoft Store stubs are skipped), so Wi-Fi downloads sync was skipped."
     Write-Host "Install Python 3 with: winget install Python.Python.3.12"
     Write-Host "Then re-run this script with -SyncOnly to enable 2-way Wi-Fi sync."
     exit 0
@@ -60,6 +73,7 @@ if (-not $Py) {
 # Stop any previous sync instance before starting the updated script
 Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%rustify-lan-sync.py%'" -ErrorAction SilentlyContinue |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 300
 
 $Shell = New-Object -ComObject WScript.Shell
 $SyncLink = $Shell.CreateShortcut((Join-Path $StartupDir "RustifyLanSync.lnk"))
@@ -77,9 +91,50 @@ if ($IsPyLauncher) {
 }
 
 Start-Process -FilePath $Py -ArgumentList $ArgsList -WindowStyle Hidden
-Write-Host "Started 2-way Wi-Fi downloads sync (auto-starts at sign-in)."
+Write-Host "Started 2-way Wi-Fi downloads sync using: $Py (auto-starts at sign-in)."
 
-# Add Windows Firewall rules when elevated; otherwise print the exact commands
+# Verify local server came up cleanly
+$Healthy = $false
+$HealthIps = @()
+for ($i = 0; $i -lt 8; $i++) {
+    Start-Sleep -Milliseconds 350
+    try {
+        $Resp = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -TimeoutSec 2
+        if ($Resp.ok) {
+            $Healthy = $true
+            if ($Resp.ips) { $HealthIps = @($Resp.ips) }
+            break
+        }
+    } catch {
+        continue
+    }
+}
+
+$LogPath = Join-Path $InstallRoot "lan-sync.log"
+if ($Healthy) {
+    Write-Host "Local sync health check OK (http://127.0.0.1:8765/health)."
+    if ($HealthIps.Count -eq 0) {
+        $HealthIps = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" } |
+            Select-Object -ExpandProperty IPAddress)
+    }
+    if ($HealthIps.Count -gt 0) {
+        Write-Host "Enter this URL in Rustify Android if auto-detect is blocked by your router:"
+        foreach ($Ip in $HealthIps) {
+            Write-Host "  http://${Ip}:8765"
+        }
+    }
+} else {
+    Write-Host "WARNING: Sync server did not answer on http://127.0.0.1:8765/health."
+    if (Test-Path $LogPath) {
+        Write-Host "Last lines of ${LogPath}:"
+        Get-Content $LogPath -Tail 15
+    } else {
+        Write-Host "No log created at $LogPath. Try running: $Py `"$SyncScript`""
+    }
+}
+
+# Add Windows Firewall rules for LocalSubnet on BOTH Private and Public Wi-Fi profiles
 $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $Principal = New-Object Security.Principal.WindowsPrincipal($Identity)
 $IsAdmin = $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -91,12 +146,12 @@ if ($IsAdmin) {
     )) {
         Remove-NetFirewallRule -DisplayName $Spec.Name -ErrorAction SilentlyContinue | Out-Null
         New-NetFirewallRule -DisplayName $Spec.Name -Direction Inbound -Action Allow `
-            -Protocol $Spec.Protocol -LocalPort $Spec.Port -Profile Private | Out-Null
+            -Protocol $Spec.Protocol -LocalPort $Spec.Port -Profile Any -RemoteAddress LocalSubnet | Out-Null
     }
-    Write-Host "Opened Private-network firewall ports 8765/tcp and 8766/udp."
+    Write-Host "Opened LocalSubnet firewall ports 8765/tcp and 8766/udp (Private + Public Wi-Fi)."
 } else {
     Write-Host ""
     Write-Host "Run these two lines in an Administrator PowerShell to allow phone sync through Windows Firewall:"
-    Write-Host 'New-NetFirewallRule -DisplayName "Rustify LAN Sync TCP 8765" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Private'
-    Write-Host 'New-NetFirewallRule -DisplayName "Rustify LAN Sync UDP 8766" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8766 -Profile Private'
+    Write-Host 'New-NetFirewallRule -DisplayName "Rustify LAN Sync TCP 8765" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Any -RemoteAddress LocalSubnet'
+    Write-Host 'New-NetFirewallRule -DisplayName "Rustify LAN Sync UDP 8766" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8766 -Profile Any -RemoteAddress LocalSubnet'
 }

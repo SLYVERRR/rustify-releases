@@ -49,7 +49,51 @@ def replace_atomic(src: Path, dst: Path) -> None:
 BASE_DIR = resolve_base_dir()
 MANIFEST_PATH = BASE_DIR / "downloads.json"
 PINNED_DIR = (BASE_DIR / "cache" / "audio" / "pinned").resolve(strict=False)
+LOG_PATH = BASE_DIR / "lan-sync.log"
 MANIFEST_LOCK = threading.Lock()
+LOG_LOCK = threading.Lock()
+
+
+def log_line(msg: str) -> None:
+    line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    with LOG_LOCK:
+        try:
+            LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            if LOG_PATH.is_file() and LOG_PATH.stat().st_size > 256 * 1024:
+                LOG_PATH.write_text("", "utf-8")
+            with LOG_PATH.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+
+def detect_lan_ips() -> list[str]:
+    ips: list[str] = []
+    seen: set[str] = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            primary = s.getsockname()[0]
+            if primary and not primary.startswith("127.") and primary not in seen:
+                seen.add(primary)
+                ips.append(primary)
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254.") and ip not in seen:
+                seen.add(ip)
+                ips.append(ip)
+    except OSError:
+        pass
+    return ips
+
+
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 def valid_pinned_name(raw_name: str) -> str | None:
@@ -93,18 +137,31 @@ def discovery_responder() -> None:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    except OSError:
+        pass
+    try:
         sock.bind((HOST, DISCOVERY_PORT))
     except OSError as exc:
-        print(f"Discovery socket bind failed on {DISCOVERY_PORT}: {exc}", flush=True)
+        log_line(f"Discovery socket bind failed on udp://{HOST}:{DISCOVERY_PORT}: {exc}")
         return
-    reply = json.dumps({"service": "rustify-lan-sync", "port": PORT}).encode("utf-8")
-    print(f"Listening for LAN discovery on udp://{HOST}:{DISCOVERY_PORT}", flush=True)
+    log_line(f"Listening for LAN discovery on udp://{HOST}:{DISCOVERY_PORT}")
+    seen_clients: set[str] = set()
     while True:
         try:
             data, addr = sock.recvfrom(512)
             if data.strip().startswith(DISCOVERY_MAGIC):
+                reply = json.dumps({
+                    "service": "rustify-lan-sync",
+                    "port": PORT,
+                    "ips": detect_lan_ips(),
+                }).encode("utf-8")
                 sock.sendto(reply, addr)
-        except OSError:
+                if addr[0] not in seen_clients:
+                    seen_clients.add(addr[0])
+                    log_line(f"Replied to discovery ping from {addr[0]}:{addr[1]}")
+        except OSError as exc:
+            log_line(f"Discovery socket error: {exc}")
             continue
 
 
@@ -146,7 +203,12 @@ class SyncHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         route = unquote(self.path.split("?", 1)[0])
         if route == "/health":
-            self._send_json(200, {"ok": True, "service": "rustify-lan-sync", "port": PORT})
+            self._send_json(200, {
+                "ok": True,
+                "service": "rustify-lan-sync",
+                "port": PORT,
+                "ips": detect_lan_ips(),
+            })
             return
         if route == "/manifest":
             with MANIFEST_LOCK:
@@ -278,8 +340,18 @@ class SyncHandler(BaseHTTPRequestHandler):
 def main():
     t = threading.Thread(target=discovery_responder, daemon=True)
     t.start()
-    server = ThreadingHTTPServer((HOST, PORT), SyncHandler)
-    print(f"Serving 2-way Rustify LAN sync from {PINNED_DIR} on http://{HOST}:{PORT}", flush=True)
+    try:
+        server = ReusableThreadingHTTPServer((HOST, PORT), SyncHandler)
+    except OSError as exc:
+        log_line(f"HTTP server bind failed on http://{HOST}:{PORT}: {exc}")
+        raise
+    ips = detect_lan_ips()
+    log_line(f"Serving 2-way Rustify LAN sync from {PINNED_DIR} on http://{HOST}:{PORT}")
+    if ips:
+        urls = ", ".join(f"http://{ip}:{PORT}" for ip in ips)
+        log_line(f"Reachable LAN URL(s): {urls}")
+    else:
+        log_line("Warning: no active LAN IPv4 address detected.")
     server.serve_forever()
 
 
